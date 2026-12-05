@@ -1,3 +1,5 @@
+import { promptPre, preNoPacote } from './prompt-pre.js';
+export { promptPre };
 // Prompts para gerar aulas e listas com IA, e o modelo do formato.
 
 const MIDIA = `FIGURAS E INTERATIVOS (valem para aulas e listas)
@@ -220,17 +222,24 @@ COMO MONTAR A LISTA
 5. TÓPICO, SUBTÓPICO E DESCRIÇÃO: todo exercício tem @topico, @subtopico e @descricao, cada um numa linha só. Use exatamente os nomes da divisão da matéria (mesma grafia, maiúsculas e acentos), porque o app usa esses nomes para filtrar a lista por tópico e subtópico. Se o tópico não tiver subtópicos, omita @subtopico. A @descricao diz em uma frase o que o exercício treina (ex.: "Calcular a tensão normal média numa barra com carga axial"), sem dar a resposta.
 6. Se o enunciado depende de uma figura (do professor ou sua), inclua o marcador de figura no ponto certo.`;
 
-export function promptPacote({ materia = '', sigla = '', topicos = '', ementa = '', parte = '', foco = '', incluir = { aulas: true, essenciais: true, passos: true }, detalhes = {} } = {}) {
+export function promptPacote({ materia = '', sigla = '', topicos = '', ementa = '', parte = '', foco = '', incluir = { aulas: true, essenciais: true, passos: true }, detalhes = {}, pre = null } = {}) {
   const M = materia.trim() || '[MATÉRIA]';
   const S = sigla.trim() || '[sigla curta da matéria, ex.: calc3]';
   const I = { aulas: !!incluir.aulas, essenciais: !!incluir.essenciais, passos: !!incluir.passos, listas: !!incluir.listas };
+  const comPre = !!incluir.pre;
+  const preOpts = { materia, sigla, topicos, ementa, parte, foco, ...(pre || {}), detalhesPacote: detalhes.pre || '' };
+  // só o pré marcado: o prompt é o do pré, com os detalhes do pacote como foco extra
+  if (comPre && !I.aulas && !I.essenciais && !I.passos && !I.listas) return promptPre({ ...preOpts, foco: [preOpts.foco, detalhes.pre].filter((x) => String(x || '').trim()).join('\n') });
   if (!I.aulas && !I.essenciais && !I.passos && !I.listas) I.aulas = true;
+  const pi = { req: true, aulas: true, essenciais: true, passos: true, listas: true, ...(pre?.inc || {}) };
+  // formatos que o pré também usa
+  const F = { aulas: I.aulas || (comPre && (pi.aulas || pi.req)), essenciais: I.essenciais || (comPre && pi.essenciais), passos: I.passos || (comPre && pi.passos), listas: I.listas || (comPre && (pi.listas || pi.req)) };
   const D = (k) => String(detalhes[k] || '').trim();
   const nomes = [I.aulas && 'aulas', I.essenciais && 'essenciais', I.passos && 'passo a passo', I.listas && 'listas de exercícios'].filter(Boolean);
   const lista = nomes.length > 1 ? nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1] : nomes[0];
   const pastas = [I.aulas && 'aulas/ (um .txt por aula)', I.essenciais && 'essenciais/ (um .txt por tópico)', I.passos && 'passo-a-passo/ (um .txt por tópico)', I.listas && 'listas/ (um .txt por lista)'].filter(Boolean);
   const tipos = [I.aulas && '"@tipo: aula"', I.essenciais && '"@tipo: essencial"', I.passos && '"@tipo: passo-a-passo"', I.listas && '"@tipo: lista"'].filter(Boolean);
-  return `Você é um professor universitário de engenharia, muito didático e claro, que explica cada assunto de forma completa (teoria e prática) sem enrolar. Monte o material de estudo da matéria ${M} a partir das fontes deste projeto, seguindo a ementa e a divisão da matéria abaixo: ${lista}.
+  return `Você é um professor universitário de engenharia, muito didático e claro, que explica cada assunto de forma completa (teoria e prática) sem enrolar. Monte o material de estudo da matéria ${M} a partir das fontes deste projeto, seguindo a ementa e a divisão da matéria abaixo: ${lista}.${comPre ? ' Depois, monte também o PRÉ da matéria (seção no fim deste prompt), num zip separado, com todos os títulos começando por "(Pré) ".' : ''}
 
 O QUE GERAR E DETALHES DE CADA PARTE
 ${[I.aulas && `- AULAS: em geral uma aula por subtópico da parte pedida (junte subtópicos pequenos ou divida um grande quando for mais didático). Cada aula tem @topico e @subtopico.
@@ -258,13 +267,13 @@ ENTREGA
 Para figuras que não sejam texto (.png, .jpg, .gif), liste no fim o nome de cada arquivo que falta e o que ele deve mostrar.
 6. Se não couber tudo numa resposta, gere em lotes (por exemplo, um tópico por vez, com tudo o que for dele) e diga no fim o que ainda falta.
 
-${[I.aulas && AULA_SPEC(M, S), I.essenciais && ESSENCIAL_SPEC(M, S), I.passos && PASSOS_SPEC(M, S), I.listas && LISTA_SPEC(M, S)].filter(Boolean).join('\n\n')}
+${[F.aulas && AULA_SPEC(M, S), F.essenciais && ESSENCIAL_SPEC(M, S), F.passos && PASSOS_SPEC(M, S), F.listas && LISTA_SPEC(M, S)].filter(Boolean).join('\n\n')}
 
 ${MIDIA}
 
 ${CONFERENCIA}
 
-${REGRAS_FORMATO(I.aulas || I.essenciais || I.passos ? 'aula' : 'lista')}`;
+${REGRAS_FORMATO(F.aulas || F.essenciais || F.passos ? 'aula' : 'lista')}${comPre ? '\n\n' + preNoPacote(preOpts) : ''}`;
 }
 
 export function promptPassos({ materia = '', sigla = '', topicos = '', ementa = '', parte = '', detalhes = '' } = {}) {

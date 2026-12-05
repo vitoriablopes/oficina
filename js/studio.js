@@ -7,7 +7,7 @@ import { esc, plural, toast, copyText, confirmBox } from './util.js';
 import { hydrate, inl, richHtml } from './render.js';
 import { blockHeader, blockBody, answerArea, wireAnswer } from './aula.js';
 import { collectText, collectFiles, reviewImport, exportItem, exportMateria, exportBackup, exampleFiles, packMediaMap } from './importer.js';
-import { promptPacote, promptPassos, promptListas, promptUmaAula, MODELO_AULA, MODELO_LISTA, MODELO_ESSENCIAL, MODELO_PASSOS, MODOS_LISTA } from './prompts.js';
+import { promptPacote, promptPassos, promptListas, promptUmaAula, promptPre, MODELO_AULA, MODELO_LISTA, MODELO_ESSENCIAL, MODELO_PASSOS, MODOS_LISTA } from './prompts.js';
 import { reorderModal } from './app.js';
 import { editTags, setItemTags } from './tags.js';
 import { openAddExercicios } from './addex.js';
@@ -199,7 +199,7 @@ async function panelItens(el, { go, v }) {
 
 // ---------------------------------------------------------------
 function panelPrompts(el) {
-  const f = { mkey: '', parteA: '', focoA: '', topicosL: '', detalhesL: '', modoL: 'descricao', incA: true, incE: true, incP: true, incL: false, detA: '', detE: '', detP: '', detL: '', parteP: '', detalhesP: '', ...lsGet('promptCampos', {}) };
+  const f = { mkey: '', parteA: '', focoA: '', topicosL: '', detalhesL: '', modoL: 'descricao', incA: true, incE: true, incP: true, incL: false, detA: '', detE: '', detP: '', detL: '', parteP: '', detalhesP: '', incPre: false, detPre: '', preReq: true, preA: true, preE: true, preP: true, preL: true, detPreReq: '', detPreA: '', detPreE: '', detPreP: '', detPreL: '', t1Pre: 60, t2Pre: 180, notaPre: '6,0', partePre: '', focoPre: '', ...lsGet('promptCampos', {}) };
   if (!MODOS_LISTA[f.modoL]) f.modoL = 'descricao';
   const mats = materias();
   if (!mats.some((x) => x.key === f.mkey)) f.mkey = (activeMaterias()[0] || mats[0])?.key || '';
@@ -225,12 +225,25 @@ function panelPrompts(el) {
     </div>
     <div class="card stack-s"><h3>Pacote da matéria (zip)</h3>
       <p class="small muted" style="margin:0">Um prompt só, que gera um zip com tudo o que você marcar. Cada arquivo já sai dizendo o que é (aula, essenciais, passo a passo ou lista), e o app põe cada um no lugar certo ao importar. Cada parte marcada tem o seu campo de detalhes.</p>
-      <div class="stack-s">${[['incA', 'Aulas', 'uma por subtópico, em partes, com checagens', 'detA', 'ex.: aulas curtas; mais exemplos numéricos; uma checagem depois de cada conceito'], ['incE', 'Essenciais', 'um por tópico: o mais importante de cada subtópico', 'detE', 'ex.: incluir unidades e convenções de sinal; no máximo uma tela por subtópico'], ['incP', 'Passo a passo', 'um por tópico: o roteiro de cada tipo de questão das listas e provas', 'detP', 'ex.: incluir as questões da P2 de 2023.2; exemplo resolvido em todos'], ['incL', 'Listas de exercícios', 'exercícios novos no estilo das listas e provas das fontes', 'detL', 'ex.: 10 exercícios por tópico, do fácil ao difícil; no estilo da P1']].map(([k, l, d, dk, ph]) => `<div class="inc-box ${f[k] ? 'on' : ''}"><label class="radio-row ${f[k] ? 'on' : ''}"><input type="checkbox" data-inc="${k}" ${f[k] ? 'checked' : ''}><span><b>${l}</b><span class="tiny muted" style="display:block">${d}</span></span></label>
+      <div class="stack-s">${[['incA', 'Aulas', 'uma por subtópico, em partes, com checagens', 'detA', 'ex.: aulas curtas; mais exemplos numéricos; uma checagem depois de cada conceito'], ['incE', 'Essenciais', 'um por tópico: o mais importante de cada subtópico', 'detE', 'ex.: incluir unidades e convenções de sinal; no máximo uma tela por subtópico'], ['incP', 'Passo a passo', 'um por tópico: o roteiro de cada tipo de questão das listas e provas', 'detP', 'ex.: incluir as questões da P2 de 2023.2; exemplo resolvido em todos'], ['incL', 'Listas de exercícios', 'exercícios novos no estilo das listas e provas das fontes', 'detL', 'ex.: 10 exercícios por tópico, do fácil ao difícil; no estilo da P1'], ['incPre', '(Pré) Pré da matéria', 'pré-requisitos + pré-estudo intensivo da matéria inteira, num zip separado, tudo com “(Pré)” no título (usa as opções do cartão “Pré da matéria”)', 'detPre', 'ex.: dar mais peso ao que cai na P1; incluir mais interativos']].map(([k, l, d, dk, ph]) => `<div class="inc-box ${f[k] ? 'on' : ''}"><label class="radio-row ${f[k] ? 'on' : ''}"><input type="checkbox" data-inc="${k}" ${f[k] ? 'checked' : ''}><span><b>${l}</b><span class="tiny muted" style="display:block">${d}</span></span></label>
         ${f[k] ? `<textarea class="textarea inc-det" data-f="${dk}" placeholder="Detalhes de ${l.toLowerCase()} (opcional) — ${ph}">${esc(f[dk] || '')}</textarea>` : ''}</div>`).join('')}</div>
       ${ta('parteA', 'Parte da matéria que quero agora', 'ex.: só o tópico 2 (Deformação); vazio = a matéria toda', 60)}
       ${ta('focoA', 'Foco e instruções específicas', 'ex.: focar no que caiu na P1 de 2024.1; seguir os slides da aula 5; mais exemplos numéricos', 70)}
       <div class="row"><button class="btn primary" data-copy="aulas">Copiar prompt do pacote</button><button class="btn ghost sm" data-show="aulas">Ver prompt</button></div>
       <pre class="ref" data-pre="aulas" hidden></pre></div>
+    <div class="card stack-s"><h3>(Pré) Pré da matéria</h3>
+      <p class="small muted" style="margin:0">Para estudar a matéria inteira <b>antes de ela começar</b>: um overview completo, intuitivo (ELI5) e com tempo limitado, para acompanhar melhor ao longo do período. Gera um zip com aulas, essenciais, passo a passo e listas, com todos os títulos começando por <b>“(Pré)”</b>. Também dá para incluir o pré no pacote da matéria (caixinha acima).</p>
+      <div class="stack-s">${[['preReq', 'Pré-requisitos (pré-pré-matéria)', 'aulas curtas de revisão do que a matéria usa de outras disciplinas + lista diagnóstica', 'detPreReq', 'ex.: dar mais atenção a álgebra linear; não revisar estatística'], ['preA', 'Aulas da pré-matéria', 'todos os tópicos, agrupados e concisos, com exemplos e checagens', 'detPreA', 'ex.: começar pelo mapa da matéria; mais interativos'], ['preE', 'Essenciais da pré-matéria', 'um por tópico, para revisar rápido', 'detPreE', 'ex.: no máximo meia tela por subtópico'], ['preP', 'Passo a passo da pré-matéria', 'um por tópico, com todos os tipos de questão das listas e provas', 'detPreP', 'ex.: agrupar em famílias de questões'], ['preL', 'Listas da pré-matéria', 'exercícios no estilo das provas, com gabarito comentado', 'detPreL', 'ex.: uma lista por tópico, poucas questões integradas']].map(([k, l, d, dk, ph]) => `<div class="inc-box ${f[k] ? 'on' : ''}"><label class="radio-row ${f[k] ? 'on' : ''}"><input type="checkbox" data-inc="${k}" ${f[k] ? 'checked' : ''}><span><b>${l}</b><span class="tiny muted" style="display:block">${d}</span></span></label>
+        ${f[k] ? `<textarea class="textarea inc-det" data-f="${dk}" placeholder="Detalhes (opcional) — ${ph}">${esc(f[dk] || '')}</textarea>` : ''}</div>`).join('')}</div>
+      <div class="row" style="gap:10px;align-items:flex-end">
+        <div><label class="lbl">Pré-requisitos (min)</label><input class="input" type="number" min="10" step="5" data-f="t1Pre" value="${esc(f.t1Pre)}" style="width:120px" ${f.preReq ? '' : 'disabled'}></div>
+        <div><label class="lbl">Pré-matéria (min)</label><input class="input" type="number" min="30" step="5" data-f="t2Pre" value="${esc(f.t2Pre)}" style="width:120px"></div>
+        <div><label class="lbl">Nota-alvo</label><input class="input" data-f="notaPre" value="${esc(f.notaPre)}" style="width:90px"></div>
+      </div>
+      ${ta('partePre', 'Parte da matéria', 'vazio = a matéria toda (com os pré-requisitos)', 50)}
+      ${ta('focoPre', 'Foco e instruções específicas', 'ex.: a P1 cobre os tópicos 1 e 2; autorizo fontes externas só para os pré-requisitos', 60)}
+      <div class="row"><button class="btn primary" data-copy="pre">Copiar prompt do pré</button><button class="btn ghost sm" data-show="pre">Ver prompt</button></div>
+      <pre class="ref" data-pre="pre" hidden></pre></div>
     <div class="card stack-s"><h3>Uma aula</h3>
       <p class="small muted" style="margin:0">Para acrescentar UMA aula específica a esta matéria (por exemplo, um assunto que faltou). O prompt já manda a lista das aulas que existem, para a IA não repetir. Ao importar, você escolhe a posição dela na trilha.</p>
       ${ta('assuntoU', 'Assunto da aula', 'ex.: 2.3 Coordenadas cilíndricas; ou: revisão de integrais triplas para a P2', 60)}
@@ -255,9 +268,11 @@ function panelPrompts(el) {
       ${m?.listas.length ? `<div class="row nowrap"><select class="select grow" data-lsel>${m.listas.map((l) => `<option value="${esc(l.id)}" ${l.id === f.listaX ? 'selected' : ''}>${esc(l.titulo)} (${l.parsed.blocks.length})</option>`).join('')}</select><button class="btn primary" data-addex>Gerar e adicionar →</button></div>` : '<p class="small muted" style="margin:0">Esta matéria ainda não tem listas.</p>'}
     </div>
   </div>`;
-  const gen = (k) => (k === 'uma' ? promptUmaAula({ materia: f.materia, sigla: f.sigla, topicos: f.topicos, ementa: f.ementa, assunto: f.assuntoU, detalhes: f.detalhesU, existentes: (m?.aulas || []).map((a) => a.titulo + (a.meta.subtopico && a.meta.subtopico !== a.titulo ? ` (${a.meta.subtopico})` : '')) })
+  const preOpts = () => ({ inc: { req: f.preReq, aulas: f.preA, essenciais: f.preE, passos: f.preP, listas: f.preL }, det: { req: f.detPreReq, aulas: f.detPreA, essenciais: f.detPreE, passos: f.detPreP, listas: f.detPreL }, t1: +f.t1Pre || 60, t2: +f.t2Pre || 180, nota: f.notaPre });
+  const gen = (k) => (k === 'pre' ? promptPre({ materia: f.materia, sigla: f.sigla, topicos: f.topicos, ementa: f.ementa, parte: f.partePre, foco: f.focoPre, ...preOpts() })
+    : k === 'uma' ? promptUmaAula({ materia: f.materia, sigla: f.sigla, topicos: f.topicos, ementa: f.ementa, assunto: f.assuntoU, detalhes: f.detalhesU, existentes: (m?.aulas || []).map((a) => a.titulo + (a.meta.subtopico && a.meta.subtopico !== a.titulo ? ` (${a.meta.subtopico})` : '')) })
     : k === 'aulas'
-    ? promptPacote({ materia: f.materia, sigla: f.sigla, topicos: f.topicos, ementa: f.ementa, parte: f.parteA, foco: f.focoA, incluir: { aulas: f.incA, essenciais: f.incE, passos: f.incP, listas: f.incL }, detalhes: { aulas: f.detA, essenciais: f.detE, passos: f.detP, listas: f.detL } })
+    ? promptPacote({ materia: f.materia, sigla: f.sigla, topicos: f.topicos, ementa: f.ementa, parte: f.parteA, foco: f.focoA, incluir: { aulas: f.incA, essenciais: f.incE, passos: f.incP, listas: f.incL, pre: f.incPre }, detalhes: { aulas: f.detA, essenciais: f.detE, passos: f.detP, listas: f.detL, pre: f.detPre }, pre: preOpts() })
     : k === 'passos' ? promptPassos({ materia: f.materia, sigla: f.sigla, topicos: f.topicos, ementa: f.ementa, parte: f.parteP, detalhes: f.detalhesP })
     : promptListas({ materia: f.materia, sigla: f.sigla, divisao: f.topicos, ementa: f.ementa, topicos: f.topicosL, detalhes: f.detalhesL, modo: f.modoL }));
   const local = () => { const { materia, sigla, ementa, topicos, ...rest } = f; return rest; };

@@ -36,7 +36,7 @@ const FIELDS = {
 FIELDS.questao = { subtopico: 'subtopico', subassunto: 'subtopico', quando: 'quando', reconhecer: 'quando', comoreconhecer: 'quando', quandousar: 'quando', passos: 'passos', passo: 'passos', metodo: 'passos', roteiro: 'passos', formula: 'formula', formulas: 'formula', cuidado: 'cuidado', cuidados: 'cuidado', errocomum: 'cuidado', erroscomuns: 'cuidado', armadilhas: 'cuidado', atencao: 'cuidado', exemplo: 'exemplo', exemploresolvido: 'exemplo' };
 const MAIN_FIELD = { exemplo: 'enunciado', checagem: 'pergunta', exercicio: 'enunciado', questao: 'passos' };
 
-const META_ALIASES = {
+export const META_ALIASES = {
   tipo: 'tipo', formato: 'tipo', id: 'id', codigo: 'id',
   materia: 'materia', disciplina: 'materia', curso: 'materia', cadeira: 'materia',
   titulo: 'titulo', title: 'titulo', nome: 'titulo',

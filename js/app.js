@@ -7,7 +7,7 @@ import { $, esc, toast, modal, confirmBox, plural, dayKey, fmtDate, filtToggle, 
 import { copyContext, itemTagsRow, wireItemTags } from './tags.js';
 import { contaBiblioteca, wireContaBiblioteca } from './conta.js';
 import { renderApostila } from './apostila.js';
-import { rebuild, ITEMS, itemById, materias, materiaByKey, aulaProg, aulaPct, listaStats, streak, dayRec, tagsOf, matchTags, setGroupOrder, bump, groupOf, savedList, exTags, saveKey, topicsOf, matchTopic, matchQuery, itemHay, qNodes, activeMaterias, byPeriodo, setMatCfg, setStudyMat, tempoMateria, fmtTempo } from './data.js';
+import { rebuild, nomeTop, ITEMS, itemById, materias, materiaByKey, aulaProg, aulaPct, listaStats, streak, dayRec, tagsOf, matchTags, setGroupOrder, bump, groupOf, savedList, exTags, saveKey, topicsOf, matchTopic, matchQuery, itemHay, qNodes, activeMaterias, byPeriodo, setMatCfg, setStudyMat, tempoMateria, fmtTempo } from './data.js';
 import { initFocus, refreshFocus } from './focus.js';
 import { openMateriaOptions, organizeMaterias, newMateria } from './matcfg.js';
 import { renderAcomp, proxima, quando, planHtml } from './acomp.js';
@@ -82,7 +82,7 @@ function route(keepScroll) {
   if (name === 'pratica') { openPratica(v, { go }); return; }
   if (name === 'apostila') { setStudyMat(null); renderApostila(v, arg, { go }); window.scrollTo({ top: 0 }); return; }
   if (name === 'essencial') { openEssencial(v, arg); window.scrollTo({ top: 0 }); return; }
-  if (name === 'passos') { const it = itemById(arg); if (it) { MF[it.mkey] = { ...(MF[it.mkey] || { tags: [] }), ptopic: it.meta.topico || '' }; renderMateria(v, it.mkey, { aba: 'passos' }); } else renderMaterias(v); window.scrollTo({ top: 0 }); return; }
+  if (name === 'passos') { const it = itemById(arg); if (it) { MF[it.mkey] = { ...(MF[it.mkey] || { tags: [] }), ptopic: nomeTop(it) }; renderMateria(v, it.mkey, { aba: 'passos' }); } else renderMaterias(v); window.scrollTo({ top: 0 }); return; }
   const y = window.scrollY;
   const R = { inicio: renderHome, materias: (el) => (arg === 'todas' ? renderTodas(el) : renderMaterias(el)), materia: (el) => renderMateria(el, arg, params), formulas: (el) => renderFormulasPage(el, arg), salvos: (el) => renderListasPage(el, { aba: 'salvos' }), banco: (el) => renderListasPage(el, { aba: 'banco' }), listas: (el) => renderListasPage(el, params), estudio: (el) => renderStudio(el, { go, params }), ajustes: renderSettings }[name] || renderHome;
   R(v, params);
@@ -378,7 +378,7 @@ function renderEssenciais(el, m, f) {
   if (!m.essenciais.length) { el.innerHTML = `<div class="card empty">Ainda não há essenciais nesta matéria.<div class="small" style="margin-top:8px">Os essenciais reúnem, por tópico, o mais importante de cada subtópico. Gere com o prompt do pacote da matéria (Estúdio › Prompts para IA).</div></div>`; return; }
   if (!list.length) { el.innerHTML = '<div class="card empty">Nada encontrado.</div>'; return; }
   el.innerHTML = `<div class="stack-s">${list.map((e) => `<a class="card ess-card" href="#essencial/${esc(e.id)}">
-    <div class="row nowrap between"><div><div class="caps muted small">Tópico</div><div class="t">${inl(e.meta.topico || e.titulo)}</div></div><span class="muted">→</span></div>
+    <div class="row nowrap between"><div><div class="caps muted small">Tópico</div><div class="t">${inl(nomeTop(e))}</div></div><span class="muted">→</span></div>
     <div class="ess-subs">${e.parsed.blocks.map((b) => `<span>${inl(b.title || 'Geral')}</span>`).join('')}</div></a>`).join('')}</div>`;
 }
 function openEssencial(v, id) {
@@ -388,11 +388,11 @@ function openEssencial(v, id) {
   const i = grp.findIndex((x) => x.id === e.id);
   const prev = grp[i - 1], next = grp[i + 1];
   v.innerHTML = `<div class="narrow fade-in"><div class="page-head"><div class="kicker"><a href="#materia/${esc(e.mkey)}" data-back style="color:inherit">${esc(e.materia)}</a> › Essenciais</div>
-      <h1>${inl(e.meta.topico || e.titulo)}</h1>${e.meta.descricao ? `<p>${inl(e.meta.descricao)}</p>` : ''}<div class="no-print" style="margin-top:8px">${itemTagsRow(e)}</div></div>
+      <h1>${inl(nomeTop(e))}</h1>${e.meta.descricao ? `<p>${inl(e.meta.descricao)}</p>` : ''}<div class="no-print" style="margin-top:8px">${itemTagsRow(e)}</div></div>
     <div class="row between no-print" style="margin-bottom:12px"><input class="input search" type="search" data-q placeholder="Pesquisar neste tópico…" style="flex:1;min-width:180px"><button class="btn sm" data-print>Imprimir</button></div>
     <div class="ess-toc no-print">${e.parsed.blocks.map((b, k) => `<button class="tag" data-go="${k}">${inl(b.title || 'Geral')}</button>`).join('')}</div>
     <div data-secs>${e.parsed.blocks.map((b, k) => `<section class="card ess-sec" id="ess-${k}" data-k="${k}"><div class="row nowrap between"><h3>${inl(b.title || 'Geral')}</h3><span class="row nowrap no-print" style="gap:6px"><button class="icon-btn sm" data-copyctx title="Copiar contexto (para tirar dúvida no ChatGPT)">⧉</button><button class="icon-btn sm" data-say title="Ouvir">🔊</button></span></div>${richHtml(b.nodes)}</section>`).join('')}</div>
-    <div class="row between no-print" style="margin-top:16px">${prev ? `<a class="btn sm" href="#essencial/${esc(prev.id)}">← ${inl(prev.meta.topico || prev.titulo)}</a>` : '<span></span>'}${next ? `<a class="btn sm" href="#essencial/${esc(next.id)}">${inl(next.meta.topico || next.titulo)} →</a>` : ''}</div></div>`;
+    <div class="row between no-print" style="margin-top:16px">${prev ? `<a class="btn sm" href="#essencial/${esc(prev.id)}">← ${inl(nomeTop(prev))}</a>` : '<span></span>'}${next ? `<a class="btn sm" href="#essencial/${esc(next.id)}">${inl(nomeTop(next))} →</a>` : ''}</div></div>`;
   v.querySelector('[data-back]').onclick = (ev) => { ev.preventDefault(); go('#materia/' + e.mkey, { aba: 'essenciais' }); };
   wireItemTags(v, e, () => openEssencial(v, id));
   v.querySelectorAll('[data-copyctx]').forEach((b) => (b.onclick = () => copyContext(e, e.parsed.blocks[+b.closest('[data-k]').dataset.k])));
@@ -406,7 +406,7 @@ function openEssencial(v, id) {
 // ---------- Passo a passo ----------
 function renderPassos(el, m, f) {
   setFiltCount(document, 'mat', f.tags.length + [f.ptopic, f.psub, f.pst].filter(Boolean).length);
-  const cards = m.passos.flatMap((it) => it.parsed.blocks.map((b, k) => ({ it, b, k, topico: it.meta.topico || it.titulo, sub: b.subtopico || '' })));
+  const cards = m.passos.flatMap((it) => it.parsed.blocks.map((b, k) => ({ it, b, k, topico: nomeTop(it), sub: b.subtopico || '' })));
   if (!cards.length) { el.innerHTML = `<div class="card empty">Ainda não há passo a passo nesta matéria.<div class="small" style="margin-top:8px">Cada tipo de questão ganha um roteiro: quando usar, os passos, a fórmula e os cuidados. Gere com o prompt do pacote da matéria (Estúdio › Prompts para IA).</div></div>`; return; }
   const topics = [...new Set(cards.map((c) => c.topico))];
   if (f.ptopic && !topics.includes(f.ptopic)) f.ptopic = '';

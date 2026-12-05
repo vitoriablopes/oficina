@@ -1,5 +1,5 @@
 // Importar (colar, vários arquivos, zip) e exportar (item, matéria, backup).
-import { parseItem, extractFiles, mediaKey, MEDIA_EXT, isHtmlName, filePrefix, fileNameOf, slugify, keyOf, TIPOS, PASTAS } from './parser.js';
+import { parseItem, extractFiles, mediaKey, MEDIA_EXT, isHtmlName, filePrefix, fileNameOf, slugify, keyOf, deaccent, TIPOS, PASTAS, META_ALIASES } from './parser.js';
 import { Store, saveItem, putMedia, getMedia, touchItems, setState, CLOUD_MEDIA_MAX, lsSet } from './store.js';
 import { ITEMS, itemById, groupOf, rebuild, setGroupOrder, materias } from './data.js';
 import { esc, plural, toast, download, loadZip, readText, readDataURL, dataURLtoBlob, confirmBox } from './util.js';
@@ -106,25 +106,96 @@ async function materialize(media) {
  * Mostra a revisão dentro de el. pack = resultado de collectFiles/collectText.
  * onDone() é chamado depois de importar.
  */
+/** Troca (ou tira, com valor vazio) um campo do cabeçalho do código. */
+export function setMeta(codigo, field, value) {
+  const lines = String(codigo).replace(/\r\n?/g, '\n').split('\n');
+  let fb = lines.findIndex((l) => /^\s*==\s*[^=]/.test(l));
+  if (fb < 0) fb = lines.length;
+  const keyOfLine = (l) => { const m = l.match(/^\s*@\s*([A-Za-zÀ-ÿ_ ]+?)\s*:/); return m ? META_ALIASES[deaccent(m[1]).toLowerCase().replace(/[\s_]/g, '')] : null; };
+  let at = -1;
+  for (let i = fb - 1; i >= 0; i--) if (keyOfLine(lines[i]) === field) { lines.splice(i, 1); fb--; at = i; }
+  if (String(value ?? '').trim()) {
+    if (at < 0) { const t = lines.findIndex((l, i) => i < fb && keyOfLine(l) === 'tipo'); at = t >= 0 ? t + 1 : 0; }
+    lines.splice(at, 0, `@${field}: ${String(value).trim()}`);
+  }
+  return lines.join('\n');
+}
+
 export async function reviewImport(el, pack, { onDone, onCancel } = {}) {
   rebuild();
-  const st = { confirmed: new Set(), orders: {}, pos: '', restore: !!pack.backup };
-  // análise
-  const parsed = pack.items.map((x) => {
-    const p = parseItem(x.codigo);
-    const exists = itemById(p.meta.id);
-    return { ...x, p, id: p.meta.id, exists: !!exists, sameText: exists && exists.codigo.trim() === x.codigo.trim(), g: p.meta.materiaKey + '|' + p.meta.tipo };
-  });
-  // ids repetidos no mesmo pacote: fica o último
-  const seen = new Map(); parsed.forEach((x, i) => seen.set(x.id, i));
-  const dupes = parsed.filter((x, i) => seen.get(x.id) !== i);
-  const items = parsed.filter((x, i) => seen.get(x.id) === i && x.p.ok);
-  const broken = parsed.filter((x, i) => seen.get(x.id) === i && !x.p.ok);
-  const novos = items.filter((x) => !x.exists);
-  const multi = novos.length > 1;
-  const groups = {};
-  items.forEach((x) => { (groups[x.g] ||= { key: x.g, materia: x.p.meta.materia, mkey: x.p.meta.materiaKey, tipo: x.p.meta.tipo, items: [] }).items.push(x); });
-  const groupsWithNew = Object.values(groups).filter((g) => g.items.some((x) => !x.exists));
+  const st = { confirmed: new Set(), orders: {}, pos: '', restore: !!pack.backup, matMap: {}, edits: {}, open: new Set() };
+  pack.items.forEach((x, i) => { x.i = i; x.orig ??= x.codigo; });
+  const origMeta = pack.items.map((x) => parseItem(x.orig).meta);
+  let parsed, dupes, items, broken, novos, multi, groups, groupsWithNew;
+
+  /** Aplica as mudanças da revisão (matéria de destino, título, tópico…) e reanalisa tudo. */
+  function analyze() {
+    pack.items.forEach((x, i) => {
+      const om = origMeta[i], ed = st.edits[i] || {};
+      let code = x.orig;
+      const alvo = (ed.materia ?? st.matMap[om.materiaKey] ?? om.materia).trim() || om.materia;
+      const mudouMat = keyOf(alvo) !== om.materiaKey;
+      if (mudouMat) {
+        code = setMeta(code, 'materia', alvo);
+        // não deixa sobrescrever o item de mesmo @id que está em outra matéria: vira uma cópia com id próprio
+        const ex = itemById(om.id);
+        if (ex && ex.mkey !== keyOf(alvo)) code = setMeta(code, 'id', `${om.id}-${slugify(alvo, 20)}`);
+      }
+      for (const f of ['titulo', 'topico', 'subtopico', 'tags']) if (ed[f] != null) code = setMeta(code, f, ed[f]);
+      x.codigo = code;
+      x.mudouMat = mudouMat;
+    });
+    parsed = pack.items.map((x) => {
+      const p = parseItem(x.codigo);
+      const exists = itemById(p.meta.id);
+      return { ...x, p, id: p.meta.id, exists: !!exists, sameText: exists && exists.codigo.trim() === x.codigo.trim(), g: p.meta.materiaKey + '|' + p.meta.tipo };
+    });
+    // ids repetidos no mesmo pacote: fica o último
+    const seen = new Map(); parsed.forEach((x, i) => seen.set(x.id, i));
+    dupes = parsed.filter((x, i) => seen.get(x.id) !== i);
+    items = parsed.filter((x, i) => seen.get(x.id) === i && x.p.ok);
+    broken = parsed.filter((x, i) => seen.get(x.id) === i && !x.p.ok);
+    novos = items.filter((x) => !x.exists);
+    multi = novos.length > 1;
+    groups = {};
+    items.forEach((x) => { (groups[x.g] ||= { key: x.g, materia: x.p.meta.materia, mkey: x.p.meta.materiaKey, tipo: x.p.meta.tipo, items: [] }).items.push(x); });
+    groupsWithNew = Object.values(groups).filter((g) => g.items.some((x) => !x.exists));
+  }
+  analyze();
+  const resetOrdem = () => { st.orders = {}; st.confirmed.clear(); };
+
+  /** Card "Para onde vai": troca a matéria de cada grupo de arquivos (e de cada item). */
+  function destinoHtml() {
+    const mats = materias();
+    const origs = [...new Map(pack.items.map((x, i) => [origMeta[i].materiaKey, origMeta[i].materia])).entries()].filter(([k]) => k);
+    if (!origs.length) return '';
+    const opts = (cur, orig) => {
+      const names = mats.map((m) => m.nome);
+      const all = [...(names.some((n) => keyOf(n) === keyOf(orig)) ? [] : [orig]), ...names];
+      if (cur && !all.some((n) => keyOf(n) === keyOf(cur))) all.unshift(cur);
+      return all.map((n) => `<option value="${esc(n)}" ${keyOf(n) === keyOf(cur) ? 'selected' : ''}>${esc(n)}${mats.some((m) => keyOf(m.nome) === keyOf(n)) ? '' : ' (matéria nova)'}</option>`).join('') + '<option value="__nova">＋ Outra matéria nova…</option>';
+    };
+    return `<div class="card flat stack-s imp-dest"><h3>Para onde vai</h3>
+      <p class="small muted" style="margin:0">É o que veio em <code>@materia</code> nos arquivos. Pode trocar: por exemplo, mandar tudo para uma matéria nova “Cálculo 3 — parte 2”. Cada item também pode ser ajustado (✎).</p>
+      ${origs.map(([k, nome]) => {
+        const n = pack.items.filter((x, i) => origMeta[i].materiaKey === k).length;
+        const cur = st.matMap[k] ?? nome;
+        return `<div class="imp-dest-row"><div class="small"><b>${esc(nome)}</b> <span class="muted">· ${plural(n, 'arquivo')}</span></div>
+          <div class="row nowrap"><span class="muted">→</span><select class="select grow" data-dest="${esc(k)}" data-orig="${esc(nome)}">${opts(cur, nome)}</select></div></div>`;
+      }).join('')}</div>`;
+  }
+  function editHtml(x) {
+    const om = origMeta[x.i], ed = st.edits[x.i] || {}, m = x.p.meta;
+    const mats = materias().map((q) => q.nome);
+    const grupoAlvo = st.matMap[om.materiaKey] ?? om.materia;
+    return `<div class="imp-edit stack-s" data-edit="${x.i}">
+      <div class="grid-2"><div><label class="lbl">Matéria</label><select class="select" data-ef="materia"><option value="">Igual ao grupo (${esc(grupoAlvo)})</option>${[...new Set([om.materia, ...mats])].map((n) => `<option value="${esc(n)}" ${ed.materia != null && keyOf(ed.materia) === keyOf(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__nova">＋ Outra matéria nova…</option></select></div>
+      <div><label class="lbl">Título</label><input class="input" data-ef="titulo" value="${esc(m.titulo)}"></div>
+      <div><label class="lbl">Tópico</label><input class="input" data-ef="topico" value="${esc(m.topico || '')}"></div>
+      ${m.tipo === 'aula' ? `<div><label class="lbl">Subtópico</label><input class="input" data-ef="subtopico" value="${esc(m.subtopico || '')}"></div>` : ''}
+      <div><label class="lbl">Tags (separadas por vírgula)</label><input class="input" data-ef="tags" value="${esc(m.tags.join(', '))}"></div></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn sm ghost" data-ecancel="${x.i}">Fechar</button><button class="btn sm primary" data-eok="${x.i}">Aplicar</button></div></div>`;
+  }
 
   async function mediaStatus() {
     const need = new Set(items.flatMap((x) => x.p.midias));
@@ -142,10 +213,14 @@ export async function reviewImport(el, pack, { onDone, onCancel } = {}) {
       <div class="row between"><h2>Revisar importação</h2><button class="btn sm ghost" data-cancel>Cancelar</button></div>
       <p style="margin:0">${Object.keys(TIPOS).map((t) => [t, items.filter((x) => x.p.meta.tipo === t).length]).filter(([, n]) => n).map(([t, n]) => `${n} ${t === 'aula' ? (n === 1 ? 'aula' : 'aulas') : t === 'lista' ? (n === 1 ? 'lista' : 'listas') : t === 'essencial' ? 'de essenciais' : 'de passo a passo'}`).join(' · ') || 'Nada'}${novos.length !== items.length ? ` · ${plural(items.length - novos.length, 'atualização', 'atualizações')}` : ''}${pack.media.size ? ` · ${plural(pack.media.size, 'mídia')}` : ''}.</p>
 
+      ${destinoHtml()}
       <div class="card flat stack-s">${items.map((x) => `<div class="imp-row"><span class="chip ${{ lista: 'peach', aula: 'sky', essencial: 'lav', passos: 'sage' }[x.p.meta.tipo]}">${TIPOS[x.p.meta.tipo]}</span>
+          <button class="icon-btn sm imp-ed" data-eopen="${x.i}" title="Ajustar matéria, título, tópico e tags" aria-label="Ajustar">✎</button>
           <div class="grow"><b>${inl(x.p.meta.titulo)}</b> <span class="small muted">· ${esc(x.p.meta.materia)}${x.p.meta.topico && x.p.meta.topico !== x.p.meta.titulo ? ' · ' + esc(x.p.meta.topico) : ''} · ${plural(x.p.blocks.length, { lista: 'exercício', essencial: 'subtópico', passos: 'tipo de questão' }[x.p.meta.tipo] || 'parte', { passos: 'tipos de questão' }[x.p.meta.tipo])}</span>
           ${x.exists ? `<div class="tiny" style="color:var(--accent)">${x.sameText ? 'igual à que você já tem' : 'substitui a versão que você já tem (mantém a posição e o progresso)'}</div>` : ''}
+          ${x.mudouMat && x.id !== origMeta[x.i].id ? `<div class="tiny" style="color:var(--accent)">entra como cópia nova (id ${esc(x.id)}), sem mexer na versão que está em ${esc(itemById(origMeta[x.i].id)?.materia || '')}</div>` : ''}
           <div class="tiny muted fname">${esc(x.fname)}</div>
+          ${st.open.has(x.i) ? editHtml(x) : ''}
           ${x.p.warnings.length ? `<details class="tiny"><summary>${plural(x.p.warnings.length, 'aviso')}</summary><ul class="warns">${x.p.warnings.map((w) => `<li class="${w.level}">linha ${w.line}: ${esc(w.msg)}</li>`).join('')}</ul></details>` : ''}</div></div>`).join('') || '<div class="muted">Nenhuma aula ou lista válida encontrada.</div>'}</div>
 
       ${broken.length ? `<div class="card flat bad-box stack-s"><b>Não vão entrar (com erro):</b>${broken.map((x) => `<div><b>${esc(x.fname)}</b><ul class="warns">${x.p.warnings.filter((w) => w.level === 'erro').map((w) => `<li class="erro">linha ${w.line}: ${esc(w.msg)}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}
@@ -172,6 +247,26 @@ export async function reviewImport(el, pack, { onDone, onCancel } = {}) {
     </div>`;
 
     el.querySelector('[data-cancel]').onclick = () => onCancel?.();
+    const askNova = (orig) => { const n = prompt('Nome da matéria nova:', orig ? orig + ' — parte 2' : ''); return n && n.trim() ? n.trim() : null; };
+    el.querySelectorAll('[data-dest]').forEach((sel) => (sel.onchange = () => {
+      let v = sel.value;
+      if (v === '__nova') { v = askNova(sel.dataset.orig); if (!v) { draw(); return; } }
+      if (keyOf(v) === sel.dataset.dest) delete st.matMap[sel.dataset.dest]; else st.matMap[sel.dataset.dest] = v;
+      resetOrdem(); analyze(); draw();
+    }));
+    el.querySelectorAll('[data-eopen]').forEach((b) => (b.onclick = () => { const i = +b.dataset.eopen; st.open.has(i) ? st.open.delete(i) : st.open.add(i); draw(); }));
+    el.querySelectorAll('[data-ecancel]').forEach((b) => (b.onclick = () => { st.open.delete(+b.dataset.ecancel); draw(); }));
+    el.querySelectorAll('[data-edit] [data-ef="materia"]').forEach((sel) => (sel.onchange = () => { if (sel.value === '__nova') { const v = askNova(''); if (v) { sel.insertAdjacentHTML('afterbegin', `<option value="${esc(v)}">${esc(v)}</option>`); sel.value = v; } else sel.value = ''; } }));
+    el.querySelectorAll('[data-eok]').forEach((b) => (b.onclick = () => {
+      const i = +b.dataset.eok, box = el.querySelector(`[data-edit="${i}"]`), cur = items.find((x) => x.i === i).p.meta;
+      const ed = { ...(st.edits[i] || {}) };
+      const get = (f) => box.querySelector(`[data-ef="${f}"]`)?.value;
+      const mat = get('materia'); if (mat) ed.materia = mat; else delete ed.materia;
+      for (const f of ['titulo', 'topico', 'subtopico']) { const v = get(f); if (v != null && v.trim() !== String(cur[f] || '').trim()) ed[f] = v; }
+      const tg = get('tags'); if (tg != null && tg.trim() !== cur.tags.join(', ')) ed.tags = tg;
+      st.edits[i] = ed; st.open.delete(i);
+      resetOrdem(); analyze(); draw();
+    }));
     el.querySelector('[data-restore]')?.addEventListener('change', (e) => { st.restore = e.target.checked; });
     el.querySelector('[data-pos]')?.addEventListener('input', (e) => { st.pos = e.target.value; });
     el.querySelector('[data-addmedia]')?.addEventListener('change', async (e) => {

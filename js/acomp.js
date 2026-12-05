@@ -1,7 +1,7 @@
 // Acompanhar a matéria: anotações livres e avaliações (pesos, notas, nota necessária e previsão).
 import { esc, plural, toast, confirmBox, fmtDate, modal } from './util.js';
 import { Store, save } from './store.js';
-import { aulaProg, listaProg, tempoMateria, fmtTempo } from './data.js';
+import { aulaProg, listaProg, tempoMateria, fmtTempo, nomeTop } from './data.js';
 import { keyOf } from './parser.js';
 import { inl } from './render.js';
 
@@ -140,10 +140,10 @@ export function buildPlan(m, av) {
   }
   const PS = Store.state.progresso.passos || {};
   const revisao = [];
-  for (const e of m.essenciais) if (okTop(e.meta.topico)) revisao.push({ tipo: 'essencial', it: e, label: 'Essenciais: ' + (e.meta.topico || e.titulo) });
+  for (const e of m.essenciais) if (okTop(e.meta.topico)) revisao.push({ tipo: 'essencial', it: e, label: 'Essenciais: ' + nomeTop(e) });
   for (const p of m.passos) if (okTop(p.meta.topico)) {
     const n = p.parsed.blocks.filter((b, k) => !PS[p.id + '#' + k]?.ok).length;
-    if (n) revisao.push({ tipo: 'passos', it: p, label: `Passo a passo: ${p.meta.topico || p.titulo}`, n });
+    if (n) revisao.push({ tipo: 'passos', it: p, label: `Passo a passo: ${nomeTop(p)}`, n });
   }
   const N = av.data ? dias(av.data) : null;
   if (N == null || N < 0) return { criterio, units, revisao, dias: [], N };

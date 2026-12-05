@@ -24,6 +24,11 @@ export const itemTagOverride = (id) => TG()['item:' + id];
 export function setItemTagOverride(id, tags) { if (tags == null) delete TG()['item:' + id]; else TG()['item:' + id] = normTags(tags); save('progresso'); }
 export const allTags = () => [...new Set([...ITEMS.flatMap((x) => x.tags), ...Object.entries(TG()).filter(([k]) => !k.startsWith('item:')).flatMap(([, v]) => v)])].sort((a, b) => a.localeCompare(b, 'pt', { numeric: true }));
 
+/** Material do pré da matéria: título começando com "(Pré)". */
+export const isPre = (it) => /^\s*\(\s*pr[ée]\s*\)/i.test(it?.titulo || '');
+/** Nome de essenciais e passo a passo: o tópico; no pré, o título "(Pré) …" (para não se confundir com o normal). */
+export const nomeTop = (it) => (isPre(it) ? it.titulo : it.meta.topico || it.titulo);
+
 export function rebuild() {
   const all = { ...Store.items.local, ...Store.items.nuvem };
   ITEMS = Object.values(all).map((it) => {

@@ -1,6 +1,6 @@
 // Apostila da matéria: escolher o que entra (aulas, essenciais, passo a passo, formulário, listas com gabarito comentado)
 // e imprimir / salvar em PDF, em Arial, formatada como apostila.
-import { materiaByKey, matCfg } from './data.js';
+import { materiaByKey, matCfg, nomeTop } from './data.js';
 import { lsGet, lsSet, getMedia } from './store.js';
 import { esc, plural } from './util.js';
 import { richHtml, inl, fitMath } from './render.js';
@@ -53,11 +53,11 @@ function aulaHtml(a, n, sel) {
     ${resp.length ? `<div class="ap-resp"><h4 class="ap-h4">Respostas das verificações da aula ${n}</h4>${resp.join('')}</div>` : ''}</section>`;
 }
 function essHtml(e, n) {
-  return `<section class="ap-ess" id="ap-ess-${n}"><h2 class="ap-h2">${inl(e.meta.topico || e.titulo)}</h2>${e.meta.descricao ? `<p class="ap-desc">${inl(e.meta.descricao)}</p>` : ''}
+  return `<section class="ap-ess" id="ap-ess-${n}"><h2 class="ap-h2">${inl(nomeTop(e))}</h2>${e.meta.descricao ? `<p class="ap-desc">${inl(e.meta.descricao)}</p>` : ''}
     ${e.parsed.blocks.map((b) => `<div class="ap-secao"><h3 class="ap-h3">${inl(b.title || 'Geral')}</h3>${R(b.nodes)}</div>`).join('')}</section>`;
 }
 function passosHtml(p, n) {
-  return `<section class="ap-passos" id="ap-pp-${n}"><h2 class="ap-h2">${inl(p.meta.topico || p.titulo)}</h2>
+  return `<section class="ap-passos" id="ap-pp-${n}"><h2 class="ap-h2">${inl(nomeTop(p))}</h2>
     ${p.parsed.blocks.map((b) => `<div class="ap-questao"><h3 class="ap-h3">${inl(b.title || 'Tipo de questão')}</h3>${b.subtopico ? `<div class="ap-top">${esc(b.subtopico)}</div>` : ''}
       ${has(b.quando) ? `<div class="ap-sublbl">Quando usar</div>${R(b.quando)}` : ''}
       ${has(b.passos) ? `<div class="ap-sublbl">Passo a passo</div>${R(b.passos)}` : ''}
@@ -87,8 +87,8 @@ export function apostilaHtml(m, sel) {
   const A = m.aulas.filter((x) => sel.aulas[x.id]), E = m.essenciais.filter((x) => sel.ess[x.id]), P = m.passos.filter((x) => sel.passos[x.id]), L = m.listas.filter((x) => sel.listas[x.id]);
   const partes = [];
   if (A.length) partes.push({ id: 'aulas', t: 'Aulas', itens: A.map((a, i) => ({ id: `ap-aula-${i + 1}`, t: `${i + 1}. ${a.titulo}` })), html: A.map((a, i) => aulaHtml(a, i + 1, sel)).join('') });
-  if (E.length) partes.push({ id: 'ess', t: 'Essenciais', itens: E.map((e, i) => ({ id: `ap-ess-${i + 1}`, t: e.meta.topico || e.titulo })), html: E.map((e, i) => essHtml(e, i + 1)).join('') });
-  if (P.length) partes.push({ id: 'pp', t: 'Passo a passo dos tipos de questão', itens: P.map((p, i) => ({ id: `ap-pp-${i + 1}`, t: p.meta.topico || p.titulo })), html: P.map((p, i) => passosHtml(p, i + 1)).join('') });
+  if (E.length) partes.push({ id: 'ess', t: 'Essenciais', itens: E.map((e, i) => ({ id: `ap-ess-${i + 1}`, t: nomeTop(e) })), html: E.map((e, i) => essHtml(e, i + 1)).join('') });
+  if (P.length) partes.push({ id: 'pp', t: 'Passo a passo dos tipos de questão', itens: P.map((p, i) => ({ id: `ap-pp-${i + 1}`, t: nomeTop(p) })), html: P.map((p, i) => passosHtml(p, i + 1)).join('') });
   if (sel.formulario && m.aulas.some((a) => a.parsed.formulas.length)) partes.push({ id: 'form', t: 'Formulário', itens: [], html: formularioHtml(m) });
   if (L.length) partes.push({ id: 'listas', t: 'Listas de exercícios', itens: L.map((l, i) => ({ id: `ap-lista-${i + 1}`, t: `${l.titulo} (com gabarito comentado)` })), html: L.map((l, i) => listaHtml(l, i + 1, sel)).join('') });
   if (!partes.length) return '<div class="ap-vazio">Escolha pelo menos uma parte para a apostila.</div>';
@@ -128,8 +128,8 @@ export function renderApostila(v, key, { go } = {}) {
         <p class="small muted" style="margin:6px 0 0">Escolha o que entra. Cada lista vem seguida do gabarito comentado dela. Depois toque em “Imprimir / salvar PDF” e escolha <b>Salvar como PDF</b> (no celular: Compartilhar › Imprimir).</p></div>
       <div class="card stack-s ap-sel">
         ${grupo('aulas', 'Aulas', m.aulas, (x) => x.titulo)}
-        ${grupo('ess', 'Essenciais', m.essenciais, (x) => x.meta.topico || x.titulo)}
-        ${grupo('passos', 'Passo a passo', m.passos, (x) => x.meta.topico || x.titulo)}
+        ${grupo('ess', 'Essenciais', m.essenciais, (x) => nomeTop(x))}
+        ${grupo('passos', 'Passo a passo', m.passos, (x) => nomeTop(x))}
         ${grupo('listas', 'Listas (com gabarito comentado)', m.listas, (x) => `${x.titulo} <span class="muted">(${plural(x.parsed.blocks.length, 'exercício')})</span>`)}
         <div class="ap-grp"><b>Opções</b><div class="ap-checks">
           ${m.aulas.some((a) => a.parsed.formulas.length) ? `<label class="ap-chk"><input type="checkbox" data-o="formulario" ${sel.formulario ? 'checked' : ''}><span>Formulário com todas as fórmulas da matéria</span></label>` : ''}
